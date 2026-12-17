@@ -25,7 +25,7 @@ jobs:
         run: |
           chmod +x gradlew
           set -o pipefail
-          ./gradlew assembleDebug --stacktrace --console=plain 2>&1 | tee /tmp/build.log
+          ./gradlew testDebugUnitTest assembleDebug --stacktrace --console=plain 2>&1 | tee /tmp/build.log
       - name: Post build log tail on failure
         if: failure()
         env:

@@ -6,6 +6,10 @@ package com.dolov07kbr.dfiptv07.data
  */
 object M3uParser {
 
+    private val groupPattern = Regex("group-title=\"([^\"]*)\"", RegexOption.IGNORE_CASE)
+    private val logoPattern = Regex("tvg-logo=\"([^\"]*)\"", RegexOption.IGNORE_CASE)
+    private val idPattern = Regex("tvg-id=\"([^\"]*)\"", RegexOption.IGNORE_CASE)
+
     fun parse(playlistId: String, text: String): List<Channel> {
         val out = ArrayList<Channel>(1024)
         val seen = HashSet<String>()
@@ -24,9 +28,9 @@ object M3uParser {
                     val comma = line.lastIndexOf(',')
                     name = if (comma >= 0) line.substring(comma + 1).trim() else ""
                     if (name.isEmpty()) name = "Канал"
-                    group = attr(line, "group-title")
-                    logo = attr(line, "tvg-logo")?.ifBlank { null }
-                    tvgId = attr(line, "tvg-id")?.ifBlank { null }
+                    group = attr(line, groupPattern)
+                    logo = attr(line, logoPattern)?.ifBlank { null }
+                    tvgId = attr(line, idPattern)?.ifBlank { null }
                     pending = true
                 }
                 line.startsWith("#EXTGRP:", true) -> {
@@ -63,6 +67,6 @@ object M3uParser {
         return out
     }
 
-    private fun attr(line: String, key: String): String? =
-        Regex("$key=\"([^\"]*)\"", RegexOption.IGNORE_CASE).find(line)?.groupValues?.get(1)
+    private fun attr(line: String, pattern: Regex): String? =
+        pattern.find(line)?.groupValues?.get(1)
 }

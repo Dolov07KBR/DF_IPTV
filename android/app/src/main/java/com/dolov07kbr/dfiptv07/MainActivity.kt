@@ -7,6 +7,8 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -14,6 +16,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Home
@@ -38,6 +41,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
@@ -61,6 +65,7 @@ import com.dolov07kbr.dfiptv07.ui.BrandLogo
 import com.dolov07kbr.dfiptv07.ui.ChannelsScreen
 import com.dolov07kbr.dfiptv07.ui.DfBrand
 import com.dolov07kbr.dfiptv07.ui.DfTheme
+import com.dolov07kbr.dfiptv07.ui.dfFocus
 import com.dolov07kbr.dfiptv07.ui.FavoritesScreen
 import com.dolov07kbr.dfiptv07.ui.GradientText
 import com.dolov07kbr.dfiptv07.ui.HomeScreen
@@ -108,8 +113,9 @@ private fun startPlayer(context: Context, channel: Channel) {
 private fun Root() {
     val repo by PlaylistRepository.state.collectAsStateWithLifecycle()
     val context = LocalContext.current
-    var section by remember { mutableStateOf(Section.HOME) }
-    var selectedPlaylist by remember { mutableStateOf<Playlist?>(null) }
+    var section by rememberSaveable { mutableStateOf(Section.HOME) }
+    var selectedPlaylistId by rememberSaveable { mutableStateOf(PlaylistRepository.DEFAULT_PLAYLIST_ID) }
+    val selectedPlaylist = repo.playlists.firstOrNull { it.id == selectedPlaylistId }
     var group by remember { mutableStateOf<String?>(null) }
     var favs by remember { mutableStateOf(Df.store.favorites()) }
     var recents by remember { mutableStateOf(Df.store.recents()) }
@@ -138,16 +144,16 @@ private fun Root() {
         if (Df.store.isLocked(ch)) pinGate = ch else startPlayer(context, ch)
     }
 
-    val lockedGroups = remember(favs, repo) { Df.store.lockedGroups() }
+    val lockedGroups = remember(favs, repo, section) { Df.store.lockedGroups() }
     val railItems = listOf(Section.HOME, Section.CHANNELS, Section.FAVORITES, Section.PLAYLISTS, Section.SEARCH, Section.SETTINGS, Section.PARENTAL, Section.ABOUT)
     val barItems = listOf(Section.HOME, Section.CHANNELS, Section.FAVORITES, Section.SEARCH, Section.SETTINGS)
 
-    BoxWithConstraints(modifier = Modifier.fillMaxSize().background(DfBrand.Bg)) {
+    BoxWithConstraints(modifier = Modifier.fillMaxSize().background(DfBrand.Bg).safeDrawingPadding()) {
         val wide = maxWidth >= 840.dp || context.isTv()
         if (wide) {
             Row(Modifier.fillMaxSize()) {
                 NavigationRail(
-                    modifier = Modifier.width(200.dp),
+                    modifier = Modifier.width(180.dp).verticalScroll(rememberScrollState()),
                     containerColor = Color(0xE60E1630),
                     header = {
                         Column(
@@ -161,6 +167,7 @@ private fun Root() {
                 ) {
                     railItems.forEach { item ->
                         NavigationRailItem(
+                            modifier = Modifier.dfFocus(),
                             selected = section == item,
                             onClick = { section = item },
                             icon = { Icon(item.icon, item.title) },
@@ -181,7 +188,7 @@ private fun Root() {
                     onSection = { section = it },
                     repo = repo,
                     selectedPlaylist = selectedPlaylist,
-                    onSelectPlaylist = { selectedPlaylist = it; group = null; section = Section.CHANNELS },
+                    onSelectPlaylist = { selectedPlaylistId = it.id; group = null; section = Section.CHANNELS },
                     group = group,
                     onGroup = { group = it },
                     favs = favs,
@@ -204,7 +211,7 @@ private fun Root() {
                     onSection = { section = it },
                     repo = repo,
                     selectedPlaylist = selectedPlaylist,
-                    onSelectPlaylist = { selectedPlaylist = it; group = null; section = Section.CHANNELS },
+                    onSelectPlaylist = { selectedPlaylistId = it.id; group = null; section = Section.CHANNELS },
                     group = group,
                     onGroup = { group = it },
                     favs = favs,
@@ -311,6 +318,7 @@ private fun ScreenContent(
                 onToggleFavorite = onToggleFavorite,
             )
             Section.FAVORITES -> FavoritesScreen(
+                playlists = repo.playlists,
                 favs = favs,
                 lockedGroups = lockedGroups,
                 onPlay = onPlay,
@@ -331,6 +339,7 @@ private fun ScreenContent(
                 onOpen = onSelectPlaylist,
             )
             Section.SEARCH -> SearchScreen(
+                playlists = repo.playlists,
                 favs = favs,
                 lockedGroups = lockedGroups,
                 onPlay = onPlay,

@@ -31,6 +31,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.dolov07kbr.dfiptv07.BuildConfig
 import com.dolov07kbr.dfiptv07.data.Df
 import com.dolov07kbr.dfiptv07.data.PlaylistRepository
@@ -118,7 +119,10 @@ fun ParentalScreen() {
     var version by remember { mutableStateOf(0) }
     val enabled = remember(version) { Df.store.parentalEnabled }
     val locked = remember(version) { Df.store.lockedGroups() }
-    val groups = remember { PlaylistRepository.groupsOf(null) }
+    val repo by PlaylistRepository.state.collectAsStateWithLifecycle()
+    val groups = remember(repo.playlists) {
+        repo.playlists.asSequence().flatMap { it.channels.asSequence() }.map { it.group }.distinct().toList()
+    }
 
     var createOpen by remember { mutableStateOf(false) }
     var confirmThen by remember { mutableStateOf<(() -> Unit)?>(null) }
