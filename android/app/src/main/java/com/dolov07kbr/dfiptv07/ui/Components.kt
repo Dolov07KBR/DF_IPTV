@@ -56,6 +56,7 @@ fun ChannelRow(
     Card(
         modifier = modifier
             .fillMaxWidth()
+            .dfFocus(DfBrand.ShapeM)
             .clickable(onClick = onPlay),
         shape = DfBrand.ShapeM,
         colors = CardDefaults.cardColors(containerColor = DfBrand.CardDim),
@@ -94,7 +95,7 @@ fun ChannelRow(
                 }
             }
             if (isLocked) Icon(Icons.Default.Lock, "Защищено", tint = DfBrand.Muted, modifier = Modifier.size(18.dp))
-            IconButton(onClick = onToggleFavorite) {
+            IconButton(onClick = onToggleFavorite, modifier = Modifier.dfFocus()) {
                 Icon(
                     if (isFavorite) Icons.Default.Star else Icons.Default.StarBorder,
                     "Избранное",
@@ -118,7 +119,7 @@ fun GroupRail(groups: List<String>, selected: String?, onSelect: (String?) -> Un
 @Composable
 fun Chip(label: String, active: Boolean, onClick: () -> Unit) {
     Surface(
-        modifier = Modifier.clickable(onClick = onClick),
+        modifier = Modifier.dfFocus(RoundedCornerShape(999.dp)).clickable(onClick = onClick),
         shape = RoundedCornerShape(999.dp),
         color = if (active) DfBrand.Violet.copy(alpha = 0.25f) else DfBrand.CardDim,
         border = BorderStroke(1.dp, if (active) DfBrand.Cyan else DfBrand.Line),

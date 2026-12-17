@@ -3,11 +3,16 @@ package com.dolov07kbr.dfiptv07
 import android.app.PictureInPictureParams
 import android.os.Build
 import android.os.Bundle
+import android.content.res.Configuration
+import android.view.WindowManager
+import android.view.KeyEvent
 import android.util.Rational
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -15,6 +20,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
@@ -68,6 +74,7 @@ import com.dolov07kbr.dfiptv07.data.PlaylistRepository
 import com.dolov07kbr.dfiptv07.player.DfRenderersFactory
 import com.dolov07kbr.dfiptv07.ui.DfBrand
 import com.dolov07kbr.dfiptv07.ui.DfTheme
+import com.dolov07kbr.dfiptv07.ui.dfFocus
 
 class PlayerActivity : ComponentActivity() {
 
@@ -77,9 +84,12 @@ class PlayerActivity : ComponentActivity() {
 
     private lateinit var startChannel: Channel
     private lateinit var zapping: List<Channel>
+    private var inPip by mutableStateOf(false)
+    private var onChannelKey: ((Boolean) -> Unit)? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         Df.init(this)
         val ch = intent.getStringExtra(EXTRA_CHANNEL_ID)?.let { PlaylistRepository.channelById(it) }
         if (ch == null) {
@@ -89,6 +99,22 @@ class PlayerActivity : ComponentActivity() {
         startChannel = ch
         zapping = PlaylistRepository.zappingList(ch)
         setContent { DfTheme { PlayerScreen() } }
+    }
+
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        val forward = when (event.keyCode) {
+            KeyEvent.KEYCODE_CHANNEL_UP, KeyEvent.KEYCODE_MEDIA_NEXT -> true
+            KeyEvent.KEYCODE_CHANNEL_DOWN, KeyEvent.KEYCODE_MEDIA_PREVIOUS -> false
+            else -> return super.dispatchKeyEvent(event)
+        }
+        val handler = onChannelKey ?: return super.dispatchKeyEvent(event)
+        if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) handler(forward)
+        return true
+    }
+
+    override fun onPictureInPictureModeChanged(isInPictureInPictureMode: Boolean, newConfig: Configuration) {
+        super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
+        inPip = isInPictureInPictureMode
     }
 
     override fun onUserLeaveHint() {
@@ -111,6 +137,12 @@ class PlayerActivity : ComponentActivity() {
     private fun PlayerScreen() {
         var idx by remember { mutableStateOf(maxOf(0, zapping.indexOf(startChannel))) }
         val ch = zapping.getOrNull(idx) ?: startChannel
+        DisposableEffect(Unit) {
+            onChannelKey = { forward ->
+                idx = if (forward) (idx + 1) % zapping.size else (idx - 1 + zapping.size) % zapping.size
+            }
+            onDispose { onChannelKey = null }
+        }
         var sw by remember { mutableStateOf(Df.store.softwareDecoder) }
         var resizeMode by remember { mutableStateOf(0) }
         var speed by remember { mutableStateOf(1f) }
@@ -132,15 +164,21 @@ class PlayerActivity : ComponentActivity() {
             }
         }
         DisposableEffect(player) {
-            onDispose { player.release() }
+            onDispose {
+                if (player.duration > 0) Df.store.savePosition(ch.id, player.currentPosition, player.duration)
+                player.release()
+            }
         }
         LaunchedEffect(player, ch.id) {
             error = null
-            player.setMediaItem(MediaItem.fromUri(ch.url))
-            player.prepare()
-            val saved = Df.store.savedPosition(ch.id)
-            if (saved > 0) player.seekTo(saved)
-            player.playWhenReady = true
+            Df.store.addRecent(ch)
+            runCatching {
+                player.setMediaItem(MediaItem.fromUri(ch.url))
+                player.prepare()
+                val saved = Df.store.savedPosition(ch.id)
+                if (saved > 0) player.seekTo(saved)
+                player.playWhenReady = true
+            }.onFailure { error = it.localizedMessage ?: "Ошибка воспроизведения" }
         }
         LaunchedEffect(player, speed) {
             player.setPlaybackParameters(PlaybackParameters(speed))
@@ -174,20 +212,22 @@ class PlayerActivity : ComponentActivity() {
                 },
                 update = { view ->
                     view.player = player
+                    view.useController = !inPip
                     view.resizeMode = resizeModes[resizeMode].second
                 },
                 modifier = Modifier.fillMaxSize(),
             )
 
-            Column(
+            if (!inPip) Column(
                 Modifier
                     .align(Alignment.TopStart)
                     .fillMaxWidth()
+                    .safeDrawingPadding()
                     .background(Brush.verticalGradient(listOf(Color(0xCC0B1020), Color(0x000B1020))))
                     .padding(6.dp),
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    IconButton(onClick = { finish() }) {
+                    IconButton(onClick = { finish() }, modifier = Modifier.dfFocus()) {
                         Icon(Icons.Default.ArrowBack, "Назад", tint = Color.White)
                     }
                     Column(Modifier.weight(1f)) {
@@ -207,36 +247,44 @@ class PlayerActivity : ComponentActivity() {
                             overflow = TextOverflow.Ellipsis,
                         )
                     }
-                    IconButton(onClick = { idx = (idx - 1 + zapping.size) % zapping.size }) {
+                }
+                Row(modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) {
+                    IconButton(onClick = { idx = (idx - 1 + zapping.size) % zapping.size }, modifier = Modifier.dfFocus()) {
                         Icon(Icons.Default.SkipPrevious, "Предыдущий", tint = Color.White)
                     }
-                    IconButton(onClick = { idx = (idx + 1) % zapping.size }) {
+                    IconButton(onClick = { idx = (idx + 1) % zapping.size }, modifier = Modifier.dfFocus()) {
                         Icon(Icons.Default.SkipNext, "Следующий", tint = Color.White)
                     }
-                    IconButton(onClick = { resizeMode = (resizeMode + 1) % resizeModes.size }) {
+                    IconButton(onClick = { resizeMode = (resizeMode + 1) % resizeModes.size }, modifier = Modifier.dfFocus()) {
                         Icon(Icons.Default.AspectRatio, "Экран: ${resizeModes[resizeMode].first}", tint = Color.White)
                     }
-                    IconButton(onClick = { speedOpen = true }) {
+                    IconButton(onClick = { speedOpen = true }, modifier = Modifier.dfFocus()) {
                         Icon(Icons.Default.Speed, "Скорость", tint = Color.White)
                     }
-                    IconButton(onClick = { tracksOpen = true }) {
+                    IconButton(onClick = { tracksOpen = true }, modifier = Modifier.dfFocus()) {
                         Icon(Icons.Default.Audiotrack, "Дорожки и субтитры", tint = Color.White)
                     }
-                    IconButton(onClick = { sw = !sw; Df.store.softwareDecoder = sw }) {
+                    IconButton(onClick = { sw = !sw; Df.store.softwareDecoder = sw }, modifier = Modifier.dfFocus()) {
                         Icon(Icons.Default.Memory, if (sw) "Декодер: SW" else "Декодер: HW", tint = if (sw) DfBrand.Cyan else Color.White)
                     }
-                    IconButton(onClick = { enterPip() }) {
+                    IconButton(onClick = { enterPip() }, modifier = Modifier.dfFocus()) {
                         Icon(Icons.Default.PictureInPictureAlt, "Картинка в картинке", tint = Color.White)
                     }
                 }
             }
 
-            error?.let { msg ->
+            if (!inPip) error?.let { msg ->
                 Box(Modifier.fillMaxSize().background(Color(0xCC0B1020)), contentAlignment = Alignment.Center) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         Text("Не удалось открыть канал", color = DfBrand.Text, fontWeight = FontWeight.Bold)
                         Text(msg, color = DfBrand.Muted)
-                        Button(onClick = { error = null; player.prepare() }) { Text("Повторить") }
+                        Button(onClick = {
+                            error = null
+                            runCatching { player.prepare(); player.playWhenReady = true }
+                                .onFailure { error = it.localizedMessage ?: "Ошибка воспроизведения" }
+                        }, modifier = Modifier.dfFocus()) { Text("Повторить") }
+                        Button(onClick = { error = null; idx = (idx + 1) % zapping.size }, enabled = zapping.size > 1, modifier = Modifier.dfFocus()) { Text("Следующий канал") }
+                        TextButton(onClick = { finish() }, modifier = Modifier.dfFocus()) { Text("Назад") }
                     }
                 }
             }

@@ -20,6 +20,7 @@ import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -67,7 +68,7 @@ fun HomeScreen(
                     BrandLogo(modifier = Modifier.size(84.dp))
                     Column(modifier = Modifier.padding(start = 18.dp)) {
                         GradientText("DF IPTV", style = MaterialTheme.typography.headlineMedium)
-                        MutedText("ТВ, фильмы и музыка — все плейлисты уже внутри")
+                        MutedText("Основной плейлист — 07.m3u")
                         Text(
                             text = "${playlists.sumOf { it.channels.size }} каналов • ${playlists.size} плейлистов • $favoritesCount в избранном",
                             color = DfBrand.Cyan,
@@ -75,6 +76,13 @@ fun HomeScreen(
                             modifier = Modifier.padding(top = 8.dp),
                         )
                     }
+                }
+            }
+        }
+        playlists.firstOrNull { it.id == PlaylistRepository.DEFAULT_PLAYLIST_ID }?.let { main ->
+            item {
+                Button(onClick = { onOpenPlaylist(main) }, modifier = Modifier.dfFocus()) {
+                    Text("Смотреть каналы 07")
                 }
             }
         }
@@ -103,7 +111,7 @@ fun HomeScreen(
 @Composable
 fun PlaylistCard(p: Playlist, onClick: () -> Unit, trailing: (@Composable () -> Unit)? = null) {
     Card(
-        modifier = Modifier.fillMaxWidth().clickable(onClick = onClick),
+        modifier = Modifier.fillMaxWidth().dfFocus(DfBrand.ShapeM).clickable(onClick = onClick),
         shape = DfBrand.ShapeM,
         colors = CardDefaults.cardColors(containerColor = DfBrand.CardDim),
     ) {
@@ -137,10 +145,10 @@ fun ChannelsScreen(
     onToggleFavorite: (Channel) -> Unit,
 ) {
     val channels = remember(selected, group) {
-        val base = selected?.channels ?: PlaylistRepository.allChannels
+        val base = selected?.channels.orEmpty()
         if (group == null) base else base.filter { it.group == group }
     }
-    val groups = remember(selected) { PlaylistRepository.groupsOf(selected) }
+    val groups = remember(selected) { selected?.let { PlaylistRepository.groupsOf(it) }.orEmpty() }
     Column(modifier = Modifier.fillMaxSize()) {
         LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(bottom = 4.dp)) {
             items(playlists, key = { it.id }) { p ->
@@ -175,17 +183,19 @@ fun ChannelsScreen(
 /** Поиск по всем каналам. */
 @Composable
 fun SearchScreen(
+    playlists: List<Playlist>,
     favs: Set<String>,
     lockedGroups: Set<String>,
     onPlay: (Channel) -> Unit,
     onToggleFavorite: (Channel) -> Unit,
 ) {
     var query by remember { mutableStateOf("") }
-    val results = remember(query) {
+    val allChannels = remember(playlists) { playlists.flatMap { it.channels } }
+    val results = remember(query, allChannels) {
         if (query.isBlank()) emptyList()
-        else PlaylistRepository.allChannels
+        else allChannels.asSequence()
             .filter { it.name.contains(query, true) || it.group.contains(query, true) }
-            .take(300)
+            .take(300).toList()
     }
     Column(modifier = Modifier.fillMaxSize()) {
         OutlinedTextField(
@@ -197,7 +207,7 @@ fun SearchScreen(
             modifier = Modifier.fillMaxWidth(),
         )
         if (query.isBlank()) {
-            EmptyState("Начните вводить — ищем по ${PlaylistRepository.allChannels.size} каналам")
+            EmptyState("Начните вводить — ищем по ${allChannels.size} каналам")
         } else {
             LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 10.dp)) {
                 items(results, key = { it.id }) { ch ->
@@ -217,12 +227,13 @@ fun SearchScreen(
 /** Избранное. */
 @Composable
 fun FavoritesScreen(
+    playlists: List<Playlist>,
     favs: Set<String>,
     lockedGroups: Set<String>,
     onPlay: (Channel) -> Unit,
     onToggleFavorite: (Channel) -> Unit,
 ) {
-    val list = remember(favs) { PlaylistRepository.allChannels.filter { it.id in favs } }
+    val list = remember(favs, playlists) { playlists.flatMap { it.channels }.filter { it.id in favs } }
     if (list.isEmpty()) {
         EmptyState("Отмечайте каналы звездой — они появятся здесь")
     } else {

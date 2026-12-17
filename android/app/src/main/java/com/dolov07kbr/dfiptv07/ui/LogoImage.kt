@@ -25,10 +25,13 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.dolov07kbr.dfiptv07.data.Channel
+import java.io.ByteArrayOutputStream
 import java.net.HttpURLConnection
 import java.net.URL
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 
 /** Кэш логотипов каналов + загрузка по сети. */
 object LogoCache {
@@ -36,29 +39,52 @@ object LogoCache {
         override fun sizeOf(key: String, value: Bitmap): Int = value.byteCount
     }
 
+    private val downloads = Semaphore(4)
+    private const val MAX_IMAGE_BYTES = 2 * 1024 * 1024
+
     fun get(url: String): Bitmap? = cache.get(url)
 
     suspend fun load(url: String): Bitmap? = withContext(Dispatchers.IO) {
-        cache.get(url) ?: runCatching {
-            val conn = (URL(url).openConnection() as HttpURLConnection).apply {
-                connectTimeout = 8_000
-                readTimeout = 10_000
-                instanceFollowRedirects = true
-            }
-            try {
-                conn.inputStream.use { BitmapFactory.decodeStream(it) }
-            } finally {
-                conn.disconnect()
-            }
-        }.getOrNull()?.also { cache.put(url, it) }
+        cache.get(url) ?: downloads.withPermit {
+            cache.get(url) ?: runCatching {
+                val conn = (URL(url).openConnection() as HttpURLConnection).apply {
+                    connectTimeout = 8_000
+                    readTimeout = 10_000
+                    instanceFollowRedirects = true
+                }
+                try {
+                    val bytes = conn.inputStream.use { input ->
+                        val output = ByteArrayOutputStream()
+                        val buffer = ByteArray(8192)
+                        while (true) {
+                            val count = input.read(buffer)
+                            if (count < 0) break
+                            if (output.size() + count > MAX_IMAGE_BYTES) error("Logo too large")
+                            output.write(buffer, 0, count)
+                        }
+                        output.toByteArray()
+                    }
+                    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                    BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+                    var sample = 1
+                    while (bounds.outWidth / sample > 256 || bounds.outHeight / sample > 256) sample *= 2
+                    BitmapFactory.decodeByteArray(bytes, 0, bytes.size, BitmapFactory.Options().apply {
+                        inSampleSize = sample
+                    })
+                } finally {
+                    conn.disconnect()
+                }
+            }.getOrNull()?.also { cache.put(url, it) }
+        }
     }
+
 }
 
 /** Логотип канала с фолбэком в градиентную плашку с буквой. */
 @Composable
 fun ChannelLogo(channel: Channel, size: Dp = 46.dp) {
-    var bmp by remember(channel.id) { mutableStateOf(channel.logo?.let { LogoCache.get(it) }) }
-    LaunchedEffect(channel.id) {
+    var bmp by remember(channel.id, channel.logo) { mutableStateOf(channel.logo?.let { LogoCache.get(it) }) }
+    LaunchedEffect(channel.id, channel.logo) {
         val url = channel.logo ?: return@LaunchedEffect
         if (bmp == null) bmp = LogoCache.load(url)
     }
