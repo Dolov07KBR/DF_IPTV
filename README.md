@@ -6,6 +6,14 @@
 
 Бесплатные IPTV-плейлисты и фирменное Android-приложение **DF IPTV_07** для телефонов, планшетов, Android TV и Fire TV. Оформление — в фирменном стиле сайта [dolov07kbr.github.io](https://dolov07kbr.github.io): тёмный космос `#0b1020`, градиент фиолетовый `#8b5cf6` → циан `#22d3ee`, логотип DF как на сайте.
 
+## ⬇️ Скачать приложение
+
+Открытая страница: **[DF IPTV_07 для Android и Android TV](https://dolov07kbr.github.io/DF_IPTV/)**. Вход в GitHub не нужен.
+
+[Скачать APK напрямую](https://github.com/Dolov07KBR/DF_IPTV/releases/download/android-debug/DF-IPTV_07-debug.apk) · [Страница выпуска и SHA-256](https://github.com/Dolov07KBR/DF_IPTV/releases/tag/android-debug)
+
+Это **тестовая debug-сборка**, Android 6.0+. Подпись разных debug-сборок может отличаться: если обновление не устанавливается поверх старой версии, может понадобиться удалить её вместе с локальными настройками и избранным. Доступность трансляций зависит от их источников.
+
 ## 📱 DF IPTV_07 для Android
 
 В каталоге [`android`](android/) находится самостоятельное приложение, написанное с нуля на Kotlin, Jetpack Compose и Android Media3. Код распространяется по GPL-3.0. Код и ресурсы Televizo не используются — реализован сопоставимый набор возможностей собственной разработкой.
@@ -26,7 +34,7 @@
 
 ### Сборка APK
 
-GitHub Actions собирает debug-APK при пуше в `main`/`arena/**` и в pull request (workflow [`android-iptv.yml`](.github/workflows/android-iptv.yml)). Готовый APK — в артефактах запуска **Actions → Build DF IPTV_07 APK → DF-IPTV-07-debug-APK**. Локально: `cd android && ./gradlew assembleDebug`.
+GitHub Actions собирает debug-APK при пуше в `main`/`arena/**` и в pull request (workflow [`android-iptv.yml`](.github/workflows/android-iptv.yml)). После успешной сборки `main` APK и его контрольная сумма публикуются в выпуске `android-debug`; тестовые сборки веток остаются в артефактах Actions. Ветка страницы GitHub Pages — `main`, каталог `/docs`. Локально: `cd android && ./gradlew assembleDebug`.
 
 Бесплатные IPTV-плейлисты 2025–2026: свежие и рабочие ссылки в формате M3U.
 
