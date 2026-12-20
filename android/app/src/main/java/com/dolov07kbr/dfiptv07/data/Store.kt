@@ -145,6 +145,7 @@ class Store(context: Context) {
         .put("id", ch.id).put("name", ch.name).put("url", ch.url)
         .put("group", ch.group).put("logo", ch.logo ?: "")
         .put("tvgId", ch.tvgId ?: "").put("playlistId", ch.playlistId)
+        .put("userAgent", ch.userAgent ?: "").put("referrer", ch.referrer ?: "")
 
     private fun channelFromJson(o: JSONObject): Channel = Channel(
         id = o.optString("id"),
@@ -154,6 +155,8 @@ class Store(context: Context) {
         logo = o.optString("logo", "").ifBlank { null },
         tvgId = o.optString("tvgId", "").ifBlank { null },
         playlistId = o.optString("playlistId", ""),
+        userAgent = o.optString("userAgent", "").ifBlank { null },
+        referrer = o.optString("referrer", "").ifBlank { null },
     )
 
     companion object {

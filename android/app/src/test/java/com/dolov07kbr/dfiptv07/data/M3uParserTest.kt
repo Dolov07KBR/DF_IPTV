@@ -52,4 +52,28 @@ class M3uParserTest {
         assertEquals(listOf("Радио", "another"), channels.map { it.name })
         assertEquals(listOf("Музыка", "Музыка"), channels.map { it.group })
     }
+    @Test
+    fun preservesOnlySupportedHeadersForTheirOwnChannel() {
+        val channels = M3uParser.parse("07", """
+            #EXTINF:-1 group-title="Новости, мир",Новости, вечер
+            #EXTVLCOPT:http-user-agent=SmartTV
+            #EXTVLCOPT:http-referrer=https://example.test/
+            #EXTVLCOPT:sout=#duplicate{dst=display}
+            https://example.test/one.m3u8
+            #EXTINF:-1,Другой канал
+            https://example.test/two.m3u8
+        """.trimIndent())
+        assertEquals("Новости, вечер", channels[0].name)
+        assertEquals("Новости, мир", channels[0].group)
+        assertEquals("SmartTV", channels[0].userAgent)
+        assertEquals("https://example.test/", channels[0].referrer)
+        assertNull(channels[1].userAgent)
+        assertNull(channels[1].referrer)
+    }
+
+    @Test
+    fun malformedOrOversizedHeadersAreIgnored() {
+        val channels = M3uParser.parse("07", "#EXTINF:-1,Test\n#EXTVLCOPT:http-user-agent=${"x".repeat(1025)}\nhttps://example.test/live.m3u8")
+        assertNull(channels.single().userAgent)
+    }
 }
