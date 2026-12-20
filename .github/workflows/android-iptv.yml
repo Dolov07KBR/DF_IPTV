@@ -2,9 +2,9 @@ name: Build DF IPTV_07 APK
 on:
   push:
     branches: [main, 'arena/**']
-    paths: ['android/**', '.github/workflows/android-iptv.yml']
+    paths: ['android/**', 'docs/**', '.github/workflows/android-iptv.yml']
   pull_request:
-    paths: ['android/**', '.github/workflows/android-iptv.yml']
+    paths: ['android/**', 'docs/**', '.github/workflows/android-iptv.yml']
   workflow_dispatch:
 permissions:
   contents: write
@@ -43,3 +43,31 @@ jobs:
         with:
           name: DF-IPTV-07-debug-APK
           path: android/app/build/outputs/apk/debug/*.apk
+      # Публикуем только проверенную сборку из main, никогда из PR или рабочей ветки.
+      - name: Publish public debug APK
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/df-iptv-release
+          cp android/app/build/outputs/apk/debug/app-debug.apk /tmp/df-iptv-release/DF-IPTV_07-debug.apk
+          cd /tmp/df-iptv-release
+          sha256sum DF-IPTV_07-debug.apk > SHA256SUMS.txt
+          cat > notes.md <<NOTES
+          Публичная **debug-сборка** DF IPTV_07 для Android 6.0 и новее.
+
+          - Основной плейлист — 07.m3u; другие плейлисты встроены.
+          - Сборка из коммита ${GITHUB_SHA} ветки main.
+          - Скачайте файл DF-IPTV_07-debug.apk. SHA256SUMS.txt содержит контрольную сумму.
+          - Подпись debug-сборки может отличаться от ранее установленной версии. При переустановке данные приложения могут удалиться.
+          - Доступность каналов зависит от источников.
+
+          Страница скачивания: https://dolov07kbr.github.io/DF_IPTV/
+          NOTES
+          if gh release view android-debug --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release edit android-debug --repo "$GITHUB_REPOSITORY" --title 'DF IPTV_07 — публичная debug-сборка' --notes-file notes.md
+          else
+            gh release create android-debug --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --title 'DF IPTV_07 — публичная debug-сборка' --notes-file notes.md
+          fi
+          gh release upload android-debug DF-IPTV_07-debug.apk SHA256SUMS.txt --repo "$GITHUB_REPOSITORY" --clobber
