@@ -40,6 +40,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -47,6 +48,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -73,6 +75,7 @@ import com.dolov07kbr.dfiptv07.ui.DfBrand
 import com.dolov07kbr.dfiptv07.ui.DfTheme
 import com.dolov07kbr.dfiptv07.ui.dfFocus
 import kotlinx.coroutines.delay
+import java.util.Locale
 import org.videolan.libvlc.MediaPlayer
 import org.videolan.libvlc.util.VLCVideoLayout
 
@@ -84,7 +87,7 @@ class PlayerActivity : ComponentActivity() {
     private var inPip by mutableStateOf(false)
     private var onChannelKey: ((Boolean) -> Unit)? = null
     private var showControls: (() -> Boolean)? = null
-    private var consumeCenterUp = false
+    private var revealKey: Int? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -108,13 +111,14 @@ class PlayerActivity : ComponentActivity() {
             if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) handler(forward)
             return true
         }
-        if (event.keyCode == KeyEvent.KEYCODE_DPAD_CENTER || event.keyCode == KeyEvent.KEYCODE_ENTER) {
+        if (event.keyCode in listOf(KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER,
+                KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT)) {
             if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0 && showControls?.invoke() == true) {
-                consumeCenterUp = true
+                revealKey = event.keyCode
                 return true
             }
-            if (event.action == KeyEvent.ACTION_UP && consumeCenterUp) {
-                consumeCenterUp = false
+            if (event.action == KeyEvent.ACTION_UP && revealKey == event.keyCode) {
+                revealKey = null
                 return true
             }
         }
@@ -153,6 +157,11 @@ class PlayerActivity : ComponentActivity() {
         var speedOpen by remember { mutableStateOf(false) }
         var resumePosition by remember { mutableStateOf(0L) }
         var pausedForBackground by remember { mutableStateOf(false) }
+        var duration by remember { mutableLongStateOf(0L) }
+        var position by remember { mutableLongStateOf(0L) }
+        var seekable by remember { mutableStateOf(false) }
+        var seeking by remember { mutableStateOf(false) }
+        var seekFraction by remember { mutableStateOf(0f) }
 
         fun reveal() { controls = true; interaction++ }
         DisposableEffect(Unit) {
@@ -195,6 +204,7 @@ class PlayerActivity : ComponentActivity() {
         }
         LaunchedEffect(session, ch.id, sw, retry) {
             failure = null; error = null; loading = true; playing = false; controls = true
+            duration = 0L; position = 0L; seekable = false; seeking = false
             pausedForBackground = false
             Df.store.addRecent(ch)
             resumePosition = Df.store.savedPosition(ch.id)
@@ -212,6 +222,16 @@ class PlayerActivity : ComponentActivity() {
             if (playing) player.setRate(speed)
         }
         LaunchedEffect(speed) { player.setRate(speed) }
+        LaunchedEffect(player, ch.id) {
+            while (true) {
+                if (!session.isClosed) {
+                    duration = player.length.coerceAtLeast(0L)
+                    seekable = player.isSeekable
+                    if (!seeking) position = player.time.coerceAtLeast(0L)
+                }
+                delay(1_000)
+            }
+        }
         LaunchedEffect(failure) {
             val failed = failure ?: return@LaunchedEffect
             error = diagnoseSource(failed)
@@ -315,6 +335,27 @@ class PlayerActivity : ComponentActivity() {
                         }
                     }
                 }
+                if (controls && error == null && seekable && duration > 0L) {
+                    Column(
+                        Modifier.align(Alignment.BottomCenter).fillMaxWidth().safeDrawingPadding()
+                            .background(Brush.verticalGradient(listOf(Color.Transparent, Color(0xDD0B1020))))
+                            .padding(horizontal = 20.dp, vertical = 8.dp),
+                    ) {
+                        Slider(
+                            value = if (seeking) seekFraction else (position.toFloat() / duration).coerceIn(0f, 1f),
+                            onValueChange = { seeking = true; seekFraction = it; reveal() },
+                            onValueChangeFinished = {
+                                val target = (seekFraction * duration).toLong().coerceIn(0L, duration)
+                                player.setTime(target); position = target; seeking = false; reveal()
+                            },
+                            modifier = Modifier.fillMaxWidth().dfFocus(),
+                        )
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                            Text(formatTime(if (seeking) (seekFraction * duration).toLong() else position), color = DfBrand.Text, style = MaterialTheme.typography.bodySmall)
+                            Text(formatTime(duration), color = DfBrand.Text, style = MaterialTheme.typography.bodySmall)
+                        }
+                    }
+                }
                 error?.let { message ->
                     Box(Modifier.fillMaxSize().background(Color(0xE60B1020)).safeDrawingPadding().padding(20.dp), contentAlignment = Alignment.Center) {
                         Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -330,6 +371,15 @@ class PlayerActivity : ComponentActivity() {
         }
         if (tracksOpen) TracksDialog(player) { tracksOpen = false; reveal() }
         if (speedOpen) SpeedDialog(speed) { s -> speed = s; speedOpen = false; reveal() }
+    }
+
+    private fun formatTime(milliseconds: Long): String {
+        val total = (milliseconds.coerceAtLeast(0L) / 1_000)
+        val hours = total / 3_600
+        val minutes = (total / 60) % 60
+        val seconds = total % 60
+        return if (hours > 0) String.format(Locale.ROOT, "%d:%02d:%02d", hours, minutes, seconds)
+        else String.format(Locale.ROOT, "%02d:%02d", minutes, seconds)
     }
 
     @Composable

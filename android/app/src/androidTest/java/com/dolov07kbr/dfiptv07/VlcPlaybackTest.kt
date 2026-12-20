@@ -1,11 +1,16 @@
 package com.dolov07kbr.dfiptv07
 
+import android.content.Intent
+import android.os.SystemClock
+import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.dolov07kbr.dfiptv07.data.M3uParser
+import com.dolov07kbr.dfiptv07.data.Df
+import com.dolov07kbr.dfiptv07.data.PlaylistRepository
 import com.dolov07kbr.dfiptv07.data.Store
 import com.dolov07kbr.dfiptv07.player.VlcSession
 import java.net.InetAddress
@@ -80,6 +85,60 @@ class VlcPlaybackTest {
     }
 
     @Test
+    fun opensChannelThroughRealPlayerActivity() {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val context = instrumentation.targetContext
+        val segment = instrumentation.context.assets.open("stream/sample.ts").use { it.readBytes() }
+        val manifest = "#EXTM3U\n#EXT-X-VERSION:3\n#EXT-X-TARGETDURATION:4\n#EXTINF:4.0,\nsample.ts\n#EXT-X-ENDLIST\n".toByteArray()
+        val files = mutableMapOf("stream.m3u8" to manifest, "sample.ts" to segment)
+        val server = FixtureServer(files)
+        files["channels.m3u"] = """
+            #EXTM3U
+            #EXTINF:-1 group-title="Fixture",Локальный канал
+            #EXTVLCOPT:http-user-agent=DF-IPTV-Test
+            #EXTVLCOPT:http-referrer=https://example.test/watch
+            ${server.baseUrl}/stream.m3u8
+        """.trimIndent().toByteArray()
+        var sourceId: String? = null
+        try {
+            ActivityScenario.launch(MainActivity::class.java).use {
+                Df.init(context)
+                PlaylistRepository.bind(context)
+                sourceId = Df.store.addCustomSource("Fixture", "${server.baseUrl}/channels.m3u").id
+                PlaylistRepository.refresh()
+                assertTrue("Fixture playlist did not load", waitUntil(45_000) {
+                    PlaylistRepository.state.value.playlists.any { p -> p.id == sourceId && p.channels.isNotEmpty() }
+                })
+                val channel = PlaylistRepository.state.value.playlists.first { p -> p.id == sourceId }.channels.first()
+                val intent = Intent(context, PlayerActivity::class.java).putExtra(PlayerActivity.EXTRA_CHANNEL_ID, channel.id)
+                ActivityScenario.launch<PlayerActivity>(intent).use { player ->
+                    assertTrue("PlayerActivity did not request the HLS segment: ${server.requests}", waitUntil(40_000) {
+                        synchronized(server.accepted) { server.accepted.any { path -> path.endsWith("sample.ts") } }
+                    })
+                    player.onActivity { activity ->
+                        assertTrue("VLC video view was not attached", containsVlcView(activity.window.decorView))
+                    }
+                }
+            }
+        } finally {
+            sourceId?.let { Df.store.removeCustomSource(it) }
+            server.close()
+        }
+    }
+
+    private fun containsVlcView(view: View): Boolean = view is VLCVideoLayout ||
+        (view is ViewGroup && (0 until view.childCount).any { containsVlcView(view.getChildAt(it)) })
+
+    private fun waitUntil(timeoutMs: Long, condition: () -> Boolean): Boolean {
+        val end = SystemClock.elapsedRealtime() + timeoutMs
+        while (SystemClock.elapsedRealtime() < end) {
+            if (condition()) return true
+            SystemClock.sleep(100)
+        }
+        return condition()
+    }
+
+    @Test
     fun recentChannelsKeepTheirHeaders() {
         val channel = M3uParser.parse("test", """
             #EXTINF:-1,Test
@@ -120,7 +179,7 @@ class VlcPlaybackTest {
                     val colon = line.indexOf(':')
                     if (colon > 0) headers[line.substring(0, colon).lowercase()] = line.substring(colon + 1).trim()
                 }
-                val allowed = headers["user-agent"] == "DF-IPTV-Test" && headers["referer"] == "https://example.test/watch"
+                val allowed = path == "/channels.m3u" || (headers["user-agent"] == "DF-IPTV-Test" && headers["referer"] == "https://example.test/watch")
                 requests.add("$path headers=${if (allowed) "ok" else "missing"}")
                 val body = if (allowed) files[path.removePrefix("/")] ?: ByteArray(0) else ByteArray(0)
                 if (allowed && body.isNotEmpty()) accepted.add(path)

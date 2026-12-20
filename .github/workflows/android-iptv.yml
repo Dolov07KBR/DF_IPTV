@@ -2,9 +2,9 @@ name: Build DF IPTV_07 APK
 on:
   push:
     branches: [main, 'arena/**']
-    paths: ['android/**', 'docs/**', '.github/workflows/android-iptv.yml']
+    paths: ['android/**', 'docs/**', 'tools/check_07_sources.py', '.github/workflows/android-iptv.yml']
   pull_request:
-    paths: ['android/**', 'docs/**', '.github/workflows/android-iptv.yml']
+    paths: ['android/**', 'docs/**', 'tools/check_07_sources.py', '.github/workflows/android-iptv.yml']
   workflow_dispatch:
 permissions:
   contents: write
@@ -26,6 +26,9 @@ jobs:
           chmod +x gradlew
           set -o pipefail
           ./gradlew testDebugUnitTest assembleDebug assembleDebugAndroidTest --stacktrace --console=plain 2>&1 | tee /tmp/build.log
+      - name: Check a sample of playlist 07 sources (informational)
+        if: github.event_name == 'push'
+        run: python3 tools/check_07_sources.py
       - name: Post build log tail on failure
         if: failure()
         env:
