@@ -55,7 +55,7 @@ fun SettingsScreen(
         item {
             SwitchRow(
                 title = "Программный декодер",
-                subtitle = "Принудительно программное декодирование видео (HW/SW)",
+                subtitle = "Отключает аппаратное декодирование видео, если оно работает нестабильно",
                 checked = softwareDecoder,
                 onChecked = onSoftwareDecoder,
             )
@@ -221,7 +221,7 @@ fun AboutScreen() {
                 Text("версия ${BuildConfig.VERSION_NAME}", color = DfBrand.Muted)
                 Text(
                     "Оригинальный IPTV-плеер Dolov07KBR в фирменном стиле сайта.\n" +
-                        "Kotlin • Jetpack Compose • Media3\n" +
+                        "Kotlin • Jetpack Compose • LibVLC\n" +
                         "Лицензия: GPL-3.0\n" +
                         "Плейлисты: репозиторий DF_IPTV",
                     color = DfBrand.Muted,

@@ -9,6 +9,8 @@ data class Channel(
     val logo: String?,
     val tvgId: String?,
     val playlistId: String,
+    val userAgent: String? = null,
+    val referrer: String? = null,
 )
 
 /** Плейлист: встроенный (asset) или пользовательский (url). */

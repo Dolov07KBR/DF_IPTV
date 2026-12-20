@@ -19,19 +19,32 @@ object M3uParser {
         var tvgId: String? = null
         var extgrp: String? = null
         var pending = false
+        var userAgent: String? = null
+        var referrer: String? = null
 
         for (raw in text.lineSequence()) {
             val line = raw.trim()
             if (line.isEmpty()) continue
             when {
                 line.startsWith("#EXTINF", true) -> {
-                    val comma = line.lastIndexOf(',')
+                    userAgent = null
+                    referrer = null
+                    val comma = metadataEnd(line)
                     name = if (comma >= 0) line.substring(comma + 1).trim() else ""
                     if (name.isEmpty()) name = "Канал"
                     group = attr(line, groupPattern)
                     logo = attr(line, logoPattern)?.ifBlank { null }
                     tvgId = attr(line, idPattern)?.ifBlank { null }
                     pending = true
+                }
+                line.startsWith("#EXTVLCOPT:", true) && pending -> {
+                    // Никогда не передаём произвольные VLC-опции из плейлиста.
+                    val option = line.substringAfter(':')
+                    val value = safeHeader(option.substringAfter('=', ""))
+                    when (option.substringBefore('=').trim().lowercase()) {
+                        "http-user-agent" -> userAgent = value
+                        "http-referrer" -> referrer = value
+                    }
                 }
                 line.startsWith("#EXTGRP:", true) -> {
                     extgrp = line.substringAfter(':', "").trim().ifBlank { null }
@@ -54,6 +67,8 @@ object M3uParser {
                             logo = logo,
                             tvgId = tvgId,
                             playlistId = playlistId,
+                            userAgent = userAgent,
+                            referrer = referrer,
                         )
                     }
                     pending = false
@@ -61,10 +76,24 @@ object M3uParser {
                     group = null
                     logo = null
                     tvgId = null
+                    userAgent = null
+                    referrer = null
                 }
             }
         }
         return out
+    }
+
+    private fun safeHeader(value: String): String? = value.trim()
+        .takeIf { it.isNotEmpty() && it.length <= 1024 && it.none { c -> c == '\r' || c == '\n' || c == '\u0000' } }
+
+    private fun metadataEnd(line: String): Int {
+        var quoted = false
+        line.forEachIndexed { index, char ->
+            if (char == '"') quoted = !quoted
+            else if (char == ',' && !quoted) return index
+        }
+        return -1
     }
 
     private fun attr(line: String, pattern: Regex): String? =
